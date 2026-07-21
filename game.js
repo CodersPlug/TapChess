@@ -5,7 +5,7 @@
 
 const GW = 1024;
 const GH = 576;
-const VERSION = '1.0';
+const VERSION = '1.1';
 const GAME_ID = 'tapChess';
 const PLAY_STORAGE_KEY = 'phaserlab_daily_plays';
 const MAX_PLAYS_PER_DAY = 5;
@@ -178,6 +178,14 @@ class MenuScene extends Phaser.Scene {
       fontSize: '44px', fontFamily: 'Arial Black, sans-serif',
       color: '#ffd700', stroke: '#ff6eb4', strokeThickness: 8,
     }).setOrigin(0.5);
+
+    // Avatar badge (shared KidAvatar)
+    if (typeof KidAvatar !== 'undefined') {
+      const badge = this.add.circle(GW - 56, 56, 36, 0xffffff, 0.2)
+        .setStrokeStyle(3, 0xffd700, 0.8);
+      const ag = this.add.graphics().setDepth(20);
+      KidAvatar.drawHead(ag, GW - 56, 56, 28, KidAvatar.load());
+    }
 
     // Mini how-to: dark square → glowing square → tap
     const demoY = GH / 2 - 20;
