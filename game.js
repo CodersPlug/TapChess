@@ -1,11 +1,11 @@
 // =============================================================
-//  Tap Chess — v2.0
-//  Simon sobre tablero 8×8: mirá la secuencia, repetila; cada acierto suma 1.
+//  Tap Chess — v2.1
+//  Simon de saltos de caballo: cada casilla de la secuencia es un L legal.
 // =============================================================
 
 const GW = 1024;
 const GH = 576;
-const VERSION = '2.0';
+const VERSION = '2.1';
 const GAME_ID = 'tapChess';
 const PLAY_STORAGE_KEY = 'phaserlab_daily_plays';
 const MAX_PLAYS_PER_DAY = 5;
@@ -19,10 +19,16 @@ const BOARD_LEFT = (GW - BOARD_PX) / 2;
 const CELL_PX = BOARD_PX / BOARD_SIZE;
 
 // Classic Simon: start short, grow by 1 each success, win at WIN_LENGTH.
+// Each step after the first is a legal knight jump from the previous cell.
 const SEQ_START = 1;
 const WIN_LENGTH = 8;
 const SHOW_MS = 520;
 const GAP_MS = 200;
+
+const KNIGHT_DELTAS = [
+  [1, 2], [1, -2], [-1, 2], [-1, -2],
+  [2, 1], [2, -1], [-2, 1], [-2, -1],
+];
 
 const C = {
   light: 0xe8e0f0,
@@ -110,11 +116,47 @@ function colRowFromPoint(x, y) {
   if (col < 0 || col >= BOARD_SIZE || row < 0 || row >= BOARD_SIZE) return null;
   return { col, row };
 }
+function onBoard(col, row) {
+  return col >= 0 && col < BOARD_SIZE && row >= 0 && row < BOARD_SIZE;
+}
+
 function randomCell() {
   return {
     col: Phaser.Math.Between(0, BOARD_SIZE - 1),
     row: Phaser.Math.Between(0, BOARD_SIZE - 1),
   };
+}
+
+/** Legal knight landing squares from (col, row). */
+function knightTargets(col, row) {
+  const out = [];
+  for (let i = 0; i < KNIGHT_DELTAS.length; i++) {
+    const nc = col + KNIGHT_DELTAS[i][0];
+    const nr = row + KNIGHT_DELTAS[i][1];
+    if (onBoard(nc, nr)) out.push({ col: nc, row: nr });
+  }
+  return out;
+}
+
+/**
+ * Next cell in the Simon path: a legal knight jump from `from`.
+ * Prefers not reversing the last jump when other options exist (more variety).
+ */
+function nextKnightCell(from, prev) {
+  let opts = knightTargets(from.col, from.row);
+  if (!opts.length) return randomCell(); // unreachable on 8×8
+  if (prev) {
+    const forward = opts.filter(c => !(c.col === prev.col && c.row === prev.row));
+    if (forward.length) opts = forward;
+  }
+  return opts[Phaser.Math.Between(0, opts.length - 1)];
+}
+
+/** Grow seq by one knight jump from its last cell. */
+function extendKnightSeq(seq) {
+  const last = seq[seq.length - 1];
+  const prev = seq.length >= 2 ? seq[seq.length - 2] : null;
+  seq.push(nextKnightCell(last, prev));
 }
 
 function addBg(scene) {
@@ -187,7 +229,7 @@ class MenuScene extends Phaser.Scene {
       }
     });
 
-    this.add.text(GW / 2, GH / 2 + 105, '🧠  Simon · cada vez más largo  🧠', {
+    this.add.text(GW / 2, GH / 2 + 105, '♞  Saltos de caballo · cada vez más largo  ♞', {
       fontSize: '18px', fontFamily: 'Arial Black', color: '#ffffff',
       stroke: '#4a2f7a', strokeThickness: 4,
     }).setOrigin(0.5);
@@ -237,8 +279,9 @@ class GameScene extends Phaser.Scene {
       });
     });
 
-    // Seed first step(s)
-    for (let i = 0; i < SEQ_START; i++) this.seq.push(randomCell());
+    // Seed: random start, then knight jumps if SEQ_START > 1
+    this.seq.push(randomCell());
+    while (this.seq.length < SEQ_START) extendKnightSeq(this.seq);
     this._updateHUD();
     this.time.delayedCall(600, () => this._playSequence());
   }
@@ -406,9 +449,9 @@ class GameScene extends Phaser.Scene {
       return;
     }
 
-    // Grow sequence by 1 (classic Simon)
+    // Grow sequence by 1 knight jump from the last cell
     SFX.grow();
-    this.seq.push(randomCell());
+    extendKnightSeq(this.seq);
     this._updateHUD();
     this.isBusy = true;
     this.time.delayedCall(700, () => this._playSequence());
