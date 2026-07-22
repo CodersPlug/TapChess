@@ -1,33 +1,21 @@
 # Tap Chess
 
-Pop-It de reacción sobre un tablero de ajedrez 8×8. Tocá las casillas que brillan.
+Simon de memoria sobre un tablero de ajedrez 8×8.
 
 **Live:** https://codersplug.github.io/TapChess/
 
 ## Gameplay
 
-Solo reacción (sin captura ni corona):
-1. Se prenden casillas doradas con ✨
-2. Tocás las que brillan
-3. Completás el nivel → celebración
+Un solo modo (estilo Simon):
+1. El tablero muestra una secuencia de casillas doradas.
+2. La nena las toca **en el mismo orden**.
+3. Cada acierto **suma 1 casilla** a la secuencia.
+4. Gana al completar una secuencia de largo **8**.
+5. Si se equivoca, se repite la misma secuencia (sin castigo duro).
 
-### 3 niveles
-
-| Nivel | Color | Modo |
-|---|---|---|
-| 1 | Verde | 1 casilla a la vez (10 taps) |
-| 2 | Naranja | 2–3 a la vez (8 oleadas) |
-| 3 | Rojo | Secuencia en orden (tipo Simon, 5 rondas) |
-
-Tras ~3s sin tocar, pista visual (pulso + 👆 / ⬇️) sobre lo que falta.
+Tras ~3.5s sin tocar, pista visual sobre la próxima casilla.
 
 ## Infraestructura
 
-- `phaserlab_daily_plays` — 5 jugadas/día compartidas (cuenta al empezar un nivel)
-- Phaser 3 CDN, JS vanilla, gráficos procedurales
-
-## Deploy
-
-```bash
-git add . && git commit -m "description" && git push
-```
+- `phaserlab_daily_plays` — 5 jugadas/día (cuenta al tocar ▶)
+- Cara del avatar compartido (`kid-avatar.js`) en el menú
