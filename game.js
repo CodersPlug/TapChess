@@ -1,11 +1,11 @@
 // =============================================================
-//  Tap Chess — v2.1
-//  Simon de saltos de caballo: cada casilla de la secuencia es un L legal.
+//  Tap Chess — v3.0
+//  Simon con torre / alfil / caballo: cada salto muestra la pieza.
 // =============================================================
 
 const GW = 1024;
 const GH = 576;
-const VERSION = '2.1';
+const VERSION = '3.0';
 const GAME_ID = 'tapChess';
 const PLAY_STORAGE_KEY = 'phaserlab_daily_plays';
 const MAX_PLAYS_PER_DAY = 5;
@@ -19,16 +19,24 @@ const BOARD_LEFT = (GW - BOARD_PX) / 2;
 const CELL_PX = BOARD_PX / BOARD_SIZE;
 
 // Classic Simon: start short, grow by 1 each success, win at WIN_LENGTH.
-// Each step after the first is a legal knight jump from the previous cell.
+// Each step after the first is a legal rook, bishop, or knight move.
 const SEQ_START = 1;
 const WIN_LENGTH = 8;
-const SHOW_MS = 520;
-const GAP_MS = 200;
+const SHOW_MS = 560;
+const GAP_MS = 220;
+const SLIDE_MAX = 2; // short rook/bishop steps so kids can track the path
 
 const KNIGHT_DELTAS = [
   [1, 2], [1, -2], [-1, 2], [-1, -2],
   [2, 1], [2, -1], [-2, 1], [-2, -1],
 ];
+
+const PIECES = {
+  rook:   { id: 'rook',   emoji: '♖', color: 0x66ccff },
+  bishop: { id: 'bishop', emoji: '♗', color: 0xff8fc7 },
+  knight: { id: 'knight', emoji: '♘', color: 0xffd700 },
+};
+const PIECE_IDS = ['rook', 'bishop', 'knight'];
 
 const C = {
   light: 0xe8e0f0,
@@ -127,7 +135,6 @@ function randomCell() {
   };
 }
 
-/** Legal knight landing squares from (col, row). */
 function knightTargets(col, row) {
   const out = [];
   for (let i = 0; i < KNIGHT_DELTAS.length; i++) {
@@ -138,25 +145,76 @@ function knightTargets(col, row) {
   return out;
 }
 
-/**
- * Next cell in the Simon path: a legal knight jump from `from`.
- * Prefers not reversing the last jump when other options exist (more variety).
- */
-function nextKnightCell(from, prev) {
-  let opts = knightTargets(from.col, from.row);
-  if (!opts.length) return randomCell(); // unreachable on 8×8
-  if (prev) {
-    const forward = opts.filter(c => !(c.col === prev.col && c.row === prev.row));
-    if (forward.length) opts = forward;
+/** Short rook slides (rank/file), empty-board geometry. */
+function rookTargets(col, row, maxDist = SLIDE_MAX) {
+  const out = [];
+  for (let d = 1; d <= maxDist; d++) {
+    const dirs = [[col + d, row], [col - d, row], [col, row + d], [col, row - d]];
+    for (let i = 0; i < dirs.length; i++) {
+      const [c, r] = dirs[i];
+      if (onBoard(c, r)) out.push({ col: c, row: r });
+    }
   }
-  return opts[Phaser.Math.Between(0, opts.length - 1)];
+  return out;
 }
 
-/** Grow seq by one knight jump from its last cell. */
-function extendKnightSeq(seq) {
+/** Short bishop diagonals, empty-board geometry. */
+function bishopTargets(col, row, maxDist = SLIDE_MAX) {
+  const out = [];
+  for (let d = 1; d <= maxDist; d++) {
+    const dirs = [
+      [col + d, row + d], [col + d, row - d],
+      [col - d, row + d], [col - d, row - d],
+    ];
+    for (let i = 0; i < dirs.length; i++) {
+      const [c, r] = dirs[i];
+      if (onBoard(c, r)) out.push({ col: c, row: r });
+    }
+  }
+  return out;
+}
+
+function targetsFor(pieceId, col, row) {
+  if (pieceId === 'rook') return rookTargets(col, row);
+  if (pieceId === 'bishop') return bishopTargets(col, row);
+  return knightTargets(col, row);
+}
+
+/**
+ * Grow path by one legal hop. Picks a random piece among those that
+ * have a landing square (prefers not reversing the previous hop).
+ * Returns the piece used for this edge.
+ */
+function extendPieceSeq(seq, edgePieces) {
   const last = seq[seq.length - 1];
   const prev = seq.length >= 2 ? seq[seq.length - 2] : null;
-  seq.push(nextKnightCell(last, prev));
+  const order = Phaser.Utils.Array.Shuffle(PIECE_IDS.slice());
+
+  for (let p = 0; p < order.length; p++) {
+    const pieceId = order[p];
+    let opts = targetsFor(pieceId, last.col, last.row);
+    if (prev) {
+      const forward = opts.filter(c => !(c.col === prev.col && c.row === prev.row));
+      if (forward.length) opts = forward;
+    }
+    if (!opts.length) continue;
+    const next = opts[Phaser.Math.Between(0, opts.length - 1)];
+    seq.push(next);
+    edgePieces.push(pieceId);
+    return pieceId;
+  }
+
+  const opts = knightTargets(last.col, last.row);
+  const next = opts.length ? opts[Phaser.Math.Between(0, opts.length - 1)] : randomCell();
+  seq.push(next);
+  edgePieces.push('knight');
+  return 'knight';
+}
+
+/** Piece for the hop that lands on seq[idx] (null for the starting cell). */
+function pieceForIndex(edgePieces, idx) {
+  if (idx <= 0) return null;
+  return edgePieces[idx - 1] || null;
 }
 
 function addBg(scene) {
@@ -204,8 +262,7 @@ class MenuScene extends Phaser.Scene {
       KidAvatar.drawHead(ag, GW - 56, 56, 28, KidAvatar.load());
     }
 
-    // How-to: watch → remember → tap in order
-    const demoY = GH / 2 - 10;
+    const demoY = GH / 2 - 24;
     const sq = 68;
     const xs = [GW / 2 - sq - 24, GW / 2, GW / 2 + sq + 24];
     const icons = ['👀', '✨✨', '👆'];
@@ -229,8 +286,12 @@ class MenuScene extends Phaser.Scene {
       }
     });
 
-    this.add.text(GW / 2, GH / 2 + 105, '♞  Saltos de caballo · cada vez más largo  ♞', {
-      fontSize: '18px', fontFamily: 'Arial Black', color: '#ffffff',
+    const pieceY = GH / 2 + 88;
+    this.add.text(GW / 2, pieceY - 28, '♖   ♗   ♘', {
+      fontSize: '36px', color: '#ffffff',
+    }).setOrigin(0.5);
+    this.add.text(GW / 2, pieceY + 8, 'Torre · Alfil · Caballo', {
+      fontSize: '16px', fontFamily: 'Arial Black', color: '#ffd700',
       stroke: '#4a2f7a', strokeThickness: 4,
     }).setOrigin(0.5);
 
@@ -257,6 +318,7 @@ class GameScene extends Phaser.Scene {
     this.isOver = false;
     this.isBusy = false;
     this.seq = [];
+    this.edgePieces = []; // piece for hop seq[i] → seq[i+1]
     this.seqIdx = 0;
     this.idleTimer = null;
     this.hintTweens = [];
@@ -267,21 +329,21 @@ class GameScene extends Phaser.Scene {
 
     this.input.on('pointerdown', (p) => this._onTap(p.x, p.y));
 
-    this.hintText = this.add.text(GW / 2, BOARD_TOP + BOARD_PX + 14, '👀 Mirá… después tocá el mismo orden', {
-      fontSize: '17px', fontFamily: 'Arial Black, sans-serif',
+    this.hintText = this.add.text(GW / 2, BOARD_TOP + BOARD_PX + 14, '👀 Mirá la pieza… después tocá el mismo orden', {
+      fontSize: '16px', fontFamily: 'Arial Black, sans-serif',
       color: '#ffd700', stroke: '#000000', strokeThickness: 4,
     }).setOrigin(0.5).setDepth(50);
     this.tweens.add({ targets: this.hintText, alpha: { from: 0.5, to: 1 }, duration: 400, yoyo: true, repeat: -1 });
-    this.time.delayedCall(3500, () => {
+    this.time.delayedCall(3800, () => {
       if (this.hintText) this.tweens.add({
         targets: this.hintText, alpha: 0, duration: 500,
         onComplete: () => { if (this.hintText) { this.hintText.destroy(); this.hintText = null; } },
       });
     });
 
-    // Seed: random start, then knight jumps if SEQ_START > 1
     this.seq.push(randomCell());
-    while (this.seq.length < SEQ_START) extendKnightSeq(this.seq);
+    while (this.seq.length < SEQ_START) extendPieceSeq(this.seq, this.edgePieces);
+    this._setPieceBadge(null);
     this._updateHUD();
     this.time.delayedCall(600, () => this._playSequence());
   }
@@ -305,14 +367,17 @@ class GameScene extends Phaser.Scene {
       fontSize: '32px', fontFamily: 'Arial Black', color: '#ffd700',
       stroke: '#4a2f7a', strokeThickness: 4,
     }).setOrigin(0, 0.5).setDepth(30);
-    this.add.text(GW / 2, HUD_H / 2, 'Simon', {
-      fontSize: '20px', fontFamily: 'Arial Black', color: '#ffffff',
-      stroke: '#4a2f7a', strokeThickness: 3,
-    }).setOrigin(0.5).setDepth(30);
+
+    // Big piece badge — the piece for the current / next hop
+    this.pieceRing = this.add.circle(GW / 2, HUD_H / 2, 26, 0x000000, 0.35)
+      .setStrokeStyle(3, C.lit, 0.9).setDepth(30);
+    this.pieceBadge = this.add.text(GW / 2, HUD_H / 2, '✨', {
+      fontSize: '34px',
+    }).setOrigin(0.5).setDepth(31);
 
     this.dots = [];
-    const spacing = Math.min(22, 280 / WIN_LENGTH);
-    const x0 = GW - 50 - WIN_LENGTH * spacing;
+    const spacing = Math.min(22, 240 / WIN_LENGTH);
+    const x0 = GW - 56 - WIN_LENGTH * spacing;
     for (let i = 0; i < WIN_LENGTH; i++) {
       const d = this.add.circle(x0 + i * spacing, HUD_H / 2, 7, C.lit, 0.2)
         .setStrokeStyle(2, C.lit, 0.7).setDepth(30);
@@ -325,10 +390,32 @@ class GameScene extends Phaser.Scene {
     home.on('pointerdown', () => this.scene.start('MenuScene'));
   }
 
+  _setPieceBadge(pieceId) {
+    if (!this.pieceBadge) return;
+    if (!pieceId || !PIECES[pieceId]) {
+      this.pieceBadge.setText('✨');
+      this.pieceRing.setStrokeStyle(3, C.lit, 0.9);
+      return;
+    }
+    const p = PIECES[pieceId];
+    this.pieceBadge.setText(p.emoji);
+    this.pieceRing.setStrokeStyle(4, p.color, 1);
+    this.tweens.add({
+      targets: [this.pieceBadge, this.pieceRing],
+      scale: { from: 0.75, to: 1 },
+      duration: 180,
+      ease: 'Back.out',
+    });
+  }
+
+  /** Piece for the hop the player must match next (or null for start cell). */
+  _upcomingPiece() {
+    return pieceForIndex(this.edgePieces, this.seqIdx);
+  }
+
   _updateHUD() {
     const len = this.seq.length;
     this.lenText.setText(String(len));
-    // Fill dots for completed lengths (len-1 successes toward WIN_LENGTH)
     const filled = Math.min(WIN_LENGTH, Math.max(0, len - SEQ_START));
     this.dots.forEach((d, i) => {
       if (i < filled) { d.setFillStyle(C.lit, 1); d.setStrokeStyle(2, 0xcc9900, 1); }
@@ -337,12 +424,11 @@ class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: this.lenText, scaleX: 1.3, scaleY: 1.3, duration: 90, yoyo: true });
   }
 
-  // Show speed eases slightly as sequence grows (still kid-friendly)
   _showMs() {
-    return Math.max(320, SHOW_MS - (this.seq.length - 1) * 18);
+    return Math.max(340, SHOW_MS - (this.seq.length - 1) * 16);
   }
   _gapMs() {
-    return Math.max(120, GAP_MS - (this.seq.length - 1) * 8);
+    return Math.max(140, GAP_MS - (this.seq.length - 1) * 8);
   }
 
   _playSequence() {
@@ -350,19 +436,23 @@ class GameScene extends Phaser.Scene {
     this.isBusy = true;
     this.seqIdx = 0;
     this._clearHints();
+    this._setPieceBadge(null);
     let i = 0;
     const showNext = () => {
       if (this.isOver) return;
       if (i >= this.seq.length) {
         this.time.delayedCall(280, () => {
           this.isBusy = false;
+          this._setPieceBadge(this._upcomingPiece());
           this._armIdleHint();
         });
         return;
       }
       const cell = this.seq[i];
+      const pieceId = pieceForIndex(this.edgePieces, i);
+      this._setPieceBadge(pieceId);
       SFX.show(i);
-      this._flashCell(cell.col, cell.row, this._showMs(), () => {
+      this._flashCell(cell.col, cell.row, this._showMs(), pieceId, () => {
         i++;
         this.time.delayedCall(this._gapMs(), showNext);
       });
@@ -370,15 +460,18 @@ class GameScene extends Phaser.Scene {
     showNext();
   }
 
-  _flashCell(col, row, ms, onDone) {
+  _flashCell(col, row, ms, pieceId, onDone) {
     const { x, y } = cellCenter(col, row);
-    const gfx = this.add.rectangle(x, y, CELL_PX - 4, CELL_PX - 4, C.lit, 0.95)
-      .setStrokeStyle(4, 0xcc9900, 1).setDepth(12);
-    const spark = this.add.text(x, y, '✨', { fontSize: Math.floor(CELL_PX * 0.45) + 'px' })
-      .setOrigin(0.5).setDepth(13);
+    const tint = (pieceId && PIECES[pieceId]) ? PIECES[pieceId].color : C.lit;
+    const gfx = this.add.rectangle(x, y, CELL_PX - 4, CELL_PX - 4, tint, 0.92)
+      .setStrokeStyle(4, 0xffffff, 0.85).setDepth(12);
+    const icon = (pieceId && PIECES[pieceId]) ? PIECES[pieceId].emoji : '✨';
+    const spark = this.add.text(x, y, icon, {
+      fontSize: Math.floor(CELL_PX * (pieceId ? 0.58 : 0.45)) + 'px',
+    }).setOrigin(0.5).setDepth(13);
     this.tweens.add({
       targets: [gfx, spark],
-      scale: { from: 0.7, to: 1.1 },
+      scale: { from: 0.65, to: 1.12 },
       duration: ms * 0.45,
       yoyo: true,
       onComplete: () => {
@@ -406,17 +499,22 @@ class GameScene extends Phaser.Scene {
     if (this.seqIdx >= this.seq.length) return;
     SFX.hint();
     const cell = this.seq[this.seqIdx];
+    const pieceId = this._upcomingPiece();
     const { x, y } = cellCenter(cell.col, cell.row);
-    const ring = this.add.circle(x, y, CELL_PX * 0.42, 0x00e5ff, 0)
-      .setStrokeStyle(5, 0x00e5ff, 1).setDepth(14);
-    const arrow = this.add.text(x, y - CELL_PX * 0.7, '⬇️', {
-      fontSize: Math.floor(CELL_PX * 0.4) + 'px',
+    const tint = (pieceId && PIECES[pieceId]) ? PIECES[pieceId].color : 0x00e5ff;
+
+    const ring = this.add.circle(x, y, CELL_PX * 0.42, tint, 0)
+      .setStrokeStyle(5, tint, 1).setDepth(14);
+    const icon = this.add.text(x, y, pieceId && PIECES[pieceId] ? PIECES[pieceId].emoji : '⬇️', {
+      fontSize: Math.floor(CELL_PX * 0.48) + 'px',
     }).setOrigin(0.5).setDepth(15);
+
     this.hintTweens.push(
       this.tweens.add({ targets: ring, scale: { from: 0.85, to: 1.2 }, alpha: { from: 0.95, to: 0.3 }, duration: 450, yoyo: true, repeat: -1 }),
-      this.tweens.add({ targets: arrow, y: y - CELL_PX * 0.48, duration: 400, yoyo: true, repeat: -1 }),
+      this.tweens.add({ targets: icon, scale: { from: 0.9, to: 1.15 }, duration: 400, yoyo: true, repeat: -1 }),
     );
-    this._hintMarkers.push(ring, arrow);
+    this._hintMarkers.push(ring, icon);
+    this._setPieceBadge(pieceId);
     this._armIdleHint();
   }
 
@@ -431,27 +529,28 @@ class GameScene extends Phaser.Scene {
     const expected = this.seq[this.seqIdx];
     if (!expected || cell.col !== expected.col || cell.row !== expected.row) {
       SFX.miss();
-      this._flashCell(cell.col, cell.row, 180);
+      this._flashCell(cell.col, cell.row, 180, null);
       this.isBusy = true;
-      this.time.delayedCall(550, () => this._playSequence()); // replay same sequence
+      this.time.delayedCall(550, () => this._playSequence());
       return;
     }
 
+    const hopPiece = this._upcomingPiece();
     SFX.pop();
-    this._flashCell(cell.col, cell.row, 200);
+    this._flashCell(cell.col, cell.row, 200, hopPiece);
     this.seqIdx++;
+    this._setPieceBadge(this._upcomingPiece());
 
     if (this.seqIdx < this.seq.length) return;
 
-    // Round cleared
     if (this.seq.length >= WIN_LENGTH) {
       this._win();
       return;
     }
 
-    // Grow sequence by 1 knight jump from the last cell
     SFX.grow();
-    extendKnightSeq(this.seq);
+    const added = extendPieceSeq(this.seq, this.edgePieces);
+    this._setPieceBadge(added);
     this._updateHUD();
     this.isBusy = true;
     this.time.delayedCall(700, () => this._playSequence());
@@ -462,8 +561,8 @@ class GameScene extends Phaser.Scene {
     this.isOver = true;
     if (this.idleTimer) { this.idleTimer.remove(); this.idleTimer = null; }
     this._clearHints();
-    // Fill all dots
     this.dots.forEach(d => { d.setFillStyle(C.lit, 1); d.setStrokeStyle(2, 0xcc9900, 1); });
+    this._setPieceBadge('knight');
     SFX.win();
     this.time.delayedCall(450, () => this.scene.start('EndScene'));
   }
@@ -477,7 +576,7 @@ class EndScene extends Phaser.Scene {
     this.add.rectangle(GW / 2, GH / 2, GW, GH, 0x000000, 0.3);
     this._confetti();
 
-    this.add.text(GW / 2, GH / 2 - 140, '✨', { fontSize: '72px' }).setOrigin(0.5);
+    this.add.text(GW / 2, GH / 2 - 150, '♖  ♗  ♘', { fontSize: '48px' }).setOrigin(0.5);
     this.add.text(GW / 2, GH / 2 - 40, '¡Lo lograste!', {
       fontSize: '46px', fontFamily: 'Arial Black', color: '#ffd700',
       stroke: '#4a2f7a', strokeThickness: 8,
@@ -499,7 +598,7 @@ class EndScene extends Phaser.Scene {
   }
 
   _confetti() {
-    const colors = [0xffd700, 0xff6eb4, 0xffffff, 0x7b6a9e, 0xffee88];
+    const colors = [0xffd700, 0xff6eb4, 0xffffff, 0x7b6a9e, 0xffee88, 0x66ccff];
     for (let i = 0; i < 28; i++) {
       const p = this.add.circle(
         Phaser.Math.Between(40, GW - 40), -20,

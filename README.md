@@ -6,15 +6,15 @@ Simon de memoria sobre un tablero de ajedrez 8×8.
 
 ## Gameplay
 
-Un solo modo (estilo Simon + caballo):
-1. El tablero muestra una secuencia de casillas doradas.
-2. Cada casilla nueva es un **salto de caballo legal** (L) desde la anterior.
-3. La nena las toca **en el mismo orden**.
-4. Cada acierto **suma 1 casilla** a la secuencia.
-5. Gana al completar una secuencia de largo **8**.
-6. Si se equivoca, se repite la misma secuencia (sin castigo duro).
+Un solo modo (estilo Simon + piezas):
+1. El tablero muestra una secuencia de casillas.
+2. Cada salto es un movimiento legal de **torre**, **alfil** o **caballo**.
+3. Se muestra la **pieza** de ese salto (badge + icono en la casilla).
+4. La nena toca **el mismo orden**.
+5. Cada acierto **suma 1 casilla**; gana al llegar a largo **8**.
+6. Si se equivoca, se repite la misma secuencia.
 
-Tras ~3.5s sin tocar, pista visual sobre la próxima casilla.
+Torre/alfil: pasos cortos (1–2). Caballo: salto en L.
 
 ## Infraestructura
 
