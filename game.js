@@ -1,11 +1,11 @@
 // =============================================================
-//  Tap Chess — v3.0
-//  Simon con torre / alfil / caballo: cada salto muestra la pieza.
+//  Tap Chess — v3.1
+//  Simon: one piece per challenge (rook / bishop / knight) until win.
 // =============================================================
 
 const GW = 1024;
 const GH = 576;
-const VERSION = '3.0';
+const VERSION = '3.1';
 const GAME_ID = 'tapChess';
 const PLAY_STORAGE_KEY = 'phaserlab_daily_plays';
 const MAX_PLAYS_PER_DAY = 5;
@@ -19,7 +19,7 @@ const BOARD_LEFT = (GW - BOARD_PX) / 2;
 const CELL_PX = BOARD_PX / BOARD_SIZE;
 
 // Classic Simon: start short, grow by 1 each success, win at WIN_LENGTH.
-// Each step after the first is a legal rook, bishop, or knight move.
+// Piece is locked for the whole challenge — every hop uses that piece only.
 const SEQ_START = 1;
 const WIN_LENGTH = 8;
 const SHOW_MS = 560;
@@ -180,35 +180,41 @@ function targetsFor(pieceId, col, row) {
   return knightTargets(col, row);
 }
 
+/** Random start square that has at least one legal move for `pieceId`. */
+function randomStartFor(pieceId) {
+  for (let tries = 0; tries < 48; tries++) {
+    const cell = randomCell();
+    if (targetsFor(pieceId, cell.col, cell.row).length >= 2) return cell;
+  }
+  for (let tries = 0; tries < 48; tries++) {
+    const cell = randomCell();
+    if (targetsFor(pieceId, cell.col, cell.row).length >= 1) return cell;
+  }
+  return randomCell();
+}
+
 /**
- * Grow path by one legal hop. Picks a random piece among those that
- * have a landing square (prefers not reversing the previous hop).
- * Returns the piece used for this edge.
+ * Grow path by one legal hop of the locked `pieceId`.
+ * Prefers not reversing the previous hop when other options exist.
  */
-function extendPieceSeq(seq, edgePieces) {
+function extendPieceSeq(seq, edgePieces, pieceId) {
   const last = seq[seq.length - 1];
   const prev = seq.length >= 2 ? seq[seq.length - 2] : null;
-  const order = Phaser.Utils.Array.Shuffle(PIECE_IDS.slice());
-
-  for (let p = 0; p < order.length; p++) {
-    const pieceId = order[p];
-    let opts = targetsFor(pieceId, last.col, last.row);
-    if (prev) {
-      const forward = opts.filter(c => !(c.col === prev.col && c.row === prev.row));
-      if (forward.length) opts = forward;
-    }
-    if (!opts.length) continue;
-    const next = opts[Phaser.Math.Between(0, opts.length - 1)];
-    seq.push(next);
-    edgePieces.push(pieceId);
-    return pieceId;
+  let opts = targetsFor(pieceId, last.col, last.row);
+  if (prev) {
+    const forward = opts.filter(c => !(c.col === prev.col && c.row === prev.row));
+    if (forward.length) opts = forward;
   }
-
-  const opts = knightTargets(last.col, last.row);
-  const next = opts.length ? opts[Phaser.Math.Between(0, opts.length - 1)] : randomCell();
+  if (!opts.length) {
+    // Should not happen on 8×8 with rook/knight; bishop edge cases: allow any.
+    opts = targetsFor(pieceId, last.col, last.row);
+  }
+  const next = opts.length
+    ? opts[Phaser.Math.Between(0, opts.length - 1)]
+    : randomCell();
   seq.push(next);
-  edgePieces.push('knight');
-  return 'knight';
+  edgePieces.push(pieceId);
+  return pieceId;
 }
 
 /** Piece for the hop that lands on seq[idx] (null for the starting cell). */
@@ -290,7 +296,7 @@ class MenuScene extends Phaser.Scene {
     this.add.text(GW / 2, pieceY - 28, '♖   ♗   ♘', {
       fontSize: '36px', color: '#ffffff',
     }).setOrigin(0.5);
-    this.add.text(GW / 2, pieceY + 8, 'Torre · Alfil · Caballo', {
+    this.add.text(GW / 2, pieceY + 8, 'Una pieza por partida', {
       fontSize: '16px', fontFamily: 'Arial Black', color: '#ffd700',
       stroke: '#4a2f7a', strokeThickness: 4,
     }).setOrigin(0.5);
@@ -329,7 +335,10 @@ class GameScene extends Phaser.Scene {
 
     this.input.on('pointerdown', (p) => this._onTap(p.x, p.y));
 
-    this.hintText = this.add.text(GW / 2, BOARD_TOP + BOARD_PX + 14, '👀 Mirá la pieza… después tocá el mismo orden', {
+    // Lock one piece for the whole challenge
+    this.challengePiece = PIECE_IDS[Phaser.Math.Between(0, PIECE_IDS.length - 1)];
+
+    this.hintText = this.add.text(GW / 2, BOARD_TOP + BOARD_PX + 14, '👀 Mirá… tocá el mismo orden', {
       fontSize: '16px', fontFamily: 'Arial Black, sans-serif',
       color: '#ffd700', stroke: '#000000', strokeThickness: 4,
     }).setOrigin(0.5).setDepth(50);
@@ -341,9 +350,11 @@ class GameScene extends Phaser.Scene {
       });
     });
 
-    this.seq.push(randomCell());
-    while (this.seq.length < SEQ_START) extendPieceSeq(this.seq, this.edgePieces);
-    this._setPieceBadge(null);
+    this.seq.push(randomStartFor(this.challengePiece));
+    while (this.seq.length < SEQ_START) {
+      extendPieceSeq(this.seq, this.edgePieces, this.challengePiece);
+    }
+    this._setPieceBadge(this.challengePiece);
     this._updateHUD();
     this.time.delayedCall(600, () => this._playSequence());
   }
@@ -408,9 +419,9 @@ class GameScene extends Phaser.Scene {
     });
   }
 
-  /** Piece for the hop the player must match next (or null for start cell). */
+  /** Piece for the hop landing on the current expected cell (null = start cell). */
   _upcomingPiece() {
-    return pieceForIndex(this.edgePieces, this.seqIdx);
+    return pieceForIndex(this.edgePieces, this.seqIdx) || this.challengePiece;
   }
 
   _updateHUD() {
@@ -436,20 +447,21 @@ class GameScene extends Phaser.Scene {
     this.isBusy = true;
     this.seqIdx = 0;
     this._clearHints();
-    this._setPieceBadge(null);
+    this._setPieceBadge(this.challengePiece);
     let i = 0;
     const showNext = () => {
       if (this.isOver) return;
       if (i >= this.seq.length) {
         this.time.delayedCall(280, () => {
           this.isBusy = false;
-          this._setPieceBadge(this._upcomingPiece());
+          this._setPieceBadge(this.challengePiece);
           this._armIdleHint();
         });
         return;
       }
       const cell = this.seq[i];
-      const pieceId = pieceForIndex(this.edgePieces, i);
+      // Always show the locked challenge piece (start cell included)
+      const pieceId = this.challengePiece;
       this._setPieceBadge(pieceId);
       SFX.show(i);
       this._flashCell(cell.col, cell.row, this._showMs(), pieceId, () => {
@@ -499,7 +511,7 @@ class GameScene extends Phaser.Scene {
     if (this.seqIdx >= this.seq.length) return;
     SFX.hint();
     const cell = this.seq[this.seqIdx];
-    const pieceId = this._upcomingPiece();
+    const pieceId = this.challengePiece;
     const { x, y } = cellCenter(cell.col, cell.row);
     const tint = (pieceId && PIECES[pieceId]) ? PIECES[pieceId].color : 0x00e5ff;
 
@@ -535,11 +547,10 @@ class GameScene extends Phaser.Scene {
       return;
     }
 
-    const hopPiece = this._upcomingPiece();
     SFX.pop();
-    this._flashCell(cell.col, cell.row, 200, hopPiece);
+    this._flashCell(cell.col, cell.row, 200, this.challengePiece);
     this.seqIdx++;
-    this._setPieceBadge(this._upcomingPiece());
+    this._setPieceBadge(this.challengePiece);
 
     if (this.seqIdx < this.seq.length) return;
 
@@ -549,8 +560,8 @@ class GameScene extends Phaser.Scene {
     }
 
     SFX.grow();
-    const added = extendPieceSeq(this.seq, this.edgePieces);
-    this._setPieceBadge(added);
+    extendPieceSeq(this.seq, this.edgePieces, this.challengePiece);
+    this._setPieceBadge(this.challengePiece);
     this._updateHUD();
     this.isBusy = true;
     this.time.delayedCall(700, () => this._playSequence());
@@ -562,7 +573,7 @@ class GameScene extends Phaser.Scene {
     if (this.idleTimer) { this.idleTimer.remove(); this.idleTimer = null; }
     this._clearHints();
     this.dots.forEach(d => { d.setFillStyle(C.lit, 1); d.setStrokeStyle(2, 0xcc9900, 1); });
-    this._setPieceBadge('knight');
+    this._setPieceBadge(this.challengePiece);
     SFX.win();
     this.time.delayedCall(450, () => this.scene.start('EndScene'));
   }
