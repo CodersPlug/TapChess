@@ -217,12 +217,6 @@ function extendPieceSeq(seq, edgePieces, pieceId) {
   return pieceId;
 }
 
-/** Piece for the hop that lands on seq[idx] (null for the starting cell). */
-function pieceForIndex(edgePieces, idx) {
-  if (idx <= 0) return null;
-  return edgePieces[idx - 1] || null;
-}
-
 function addBg(scene) {
   scene.add.rectangle(GW / 2, GH / 2, GW, GH, C.bg1).setDepth(-100);
   scene.add.rectangle(GW / 2, GH * 0.3, GW, GH * 0.55, C.bg2, 0.55).setDepth(-100);
@@ -417,11 +411,6 @@ class GameScene extends Phaser.Scene {
       duration: 180,
       ease: 'Back.out',
     });
-  }
-
-  /** Piece for the hop landing on the current expected cell (null = start cell). */
-  _upcomingPiece() {
-    return pieceForIndex(this.edgePieces, this.seqIdx) || this.challengePiece;
   }
 
   _updateHUD() {
