@@ -5,11 +5,12 @@
 
 const GW = 1024;
 const GH = 576;
-const VERSION = '3.1';
+const VERSION = '3.2';
 const GAME_ID = 'tapChess';
 const PLAY_STORAGE_KEY = 'phaserlab_daily_plays';
 const MAX_PLAYS_PER_DAY = 5;
 const HINT_IDLE_MS = 3500;
+const HUB_URL = 'https://codersplug.github.io/GamesHub/';
 
 const BOARD_SIZE = 8;
 const HUD_H = 58;
@@ -245,11 +246,23 @@ function versionLabelWithReset(scene, onReset) {
   return vl;
 }
 
+/** Clear 🏠 control → Games Hub (same tab). */
+function addHubHomeButton(scene, x = 44, y = 40) {
+  const hit = scene.add.circle(x, y, 30, 0x000000, 0.35)
+    .setStrokeStyle(3, 0xffd700, 0.9)
+    .setInteractive({ useHandCursor: true })
+    .setDepth(200);
+  scene.add.text(x, y, '🏠', { fontSize: '28px' }).setOrigin(0.5).setDepth(201);
+  hit.on('pointerdown', () => { window.location.href = HUB_URL; });
+  return hit;
+}
+
 // ── MENU ─────────────────────────────────────────────────────
 class MenuScene extends Phaser.Scene {
   constructor() { super('MenuScene'); }
   create() {
     addBg(this);
+    addHubHomeButton(this);
 
     this.add.text(GW / 2, 48, 'Tap Chess', {
       fontSize: '44px', fontFamily: 'Arial Black, sans-serif',
@@ -594,7 +607,7 @@ class EndScene extends Phaser.Scene {
     const home = this.add.circle(GW / 2 + 80, btnY, 48, 0x7b6a9e)
       .setInteractive({ useHandCursor: true }).setStrokeStyle(2, 0xffffff, 0.4);
     this.add.text(GW / 2 + 80, btnY, '🏠', { fontSize: '28px' }).setOrigin(0.5);
-    home.on('pointerdown', () => this.scene.start('MenuScene'));
+    home.on('pointerdown', () => { window.location.href = HUB_URL; });
   }
 
   _confetti() {
@@ -635,8 +648,8 @@ class DailyLimitScene extends Phaser.Scene {
     moon.on('pointerup', cancel); moon.on('pointerout', cancel);
 
     const home = this.add.circle(GW / 2, GH / 2 + 170, 52, C.pink).setInteractive({ useHandCursor: true });
-    this.add.text(GW / 2, GH / 2 + 170, '⭐', { fontSize: '36px' }).setOrigin(0.5);
-    home.on('pointerdown', () => this.scene.start('MenuScene'));
+    this.add.text(GW / 2, GH / 2 + 170, '🏠', { fontSize: '36px' }).setOrigin(0.5);
+    home.on('pointerdown', () => { window.location.href = HUB_URL; });
 
     this.add.text(8, GH - 6, 'v' + VERSION, {
       fontSize: '13px', fontFamily: 'monospace', color: '#ffffff44',
